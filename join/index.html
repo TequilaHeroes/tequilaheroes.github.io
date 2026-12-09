@@ -300,7 +300,13 @@
   var WA_NUMBER = "27798207121";   /* Edrich */
 
   var $ = function(id){ return document.getElementById(id); };
-  var REF = (new URLSearchParams(location.search).get('ref') || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);  // who invited them
+  // Named links (9 Dec 2026): someone outside the team shares a link of their own, the page greets with THEIR name, and
+  // every sign-up is still credited to the team member behind it. One line per link: code in the link -> team ref + name.
+  var ALIASES = { mred:{ ref:'edrich', name:'Mr Ed' } };
+  var LINK = (new URLSearchParams(location.search).get('ref') || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+  var ALIAS = Object.prototype.hasOwnProperty.call(ALIASES, LINK) ? ALIASES[LINK] : null;
+  var REF = ALIAS ? ALIAS.ref : LINK;  // the team member who gets the credit
+  var VIA = ALIAS ? 'Via ' + ALIAS.name + '\u2019s link' : '';   // tells the team which named link a sign-up came through
   var SB_HEAD = { 'Content-Type':'application/json', apikey:SUPABASE_KEY, Authorization:'Bearer ' + SUPABASE_KEY };
   var blocked = false;   // true when there is no valid inviter: the form is replaced by the "ask for an invite" gate
   var fav = '';
@@ -323,7 +329,7 @@
   function waText(d){
     return "Hi! I've been invited to Galindo and I'd love to join.\n" +
       "Name: " + d.first + " " + d.last + "\n" + (d.mobile ? "Mobile: " + d.mobile + "\n" : "") + (d.email ? "Email: " + d.email + "\n" : "") +
-      (d.favourite ? "Curious about: " + d.favourite + "\n" : "") + (d.interests ? "Interested in: " + d.interests + "\n" : "") + (d.heard ? "Heard via: " + d.heard + "\n" : "") + (d.note ? "Note: " + d.note + "\n" : "") +
+      (d.favourite ? "Curious about: " + d.favourite + "\n" : "") + (d.interests ? "Interested in: " + d.interests + "\n" : "") + (d.heard ? "Heard via: " + d.heard + "\n" : "") + (d.note ? "Note: " + d.note + "\n" : "") + (VIA ? VIA + "\n" : "") +
       (d.consent ? "Happy for Galindo to keep me posted about events and new releases." : "Just for my Galindo ID and orders.");
   }
 
@@ -356,6 +362,7 @@
   function toSupabase(d){
     if(!SUPABASE_URL || !SUPABASE_KEY) return Promise.reject(new Error('not configured'));
     var p = { source:'invite' }; for(var k in d) if(k !== 'type') p[k] = d[k];
+    if(VIA) p.note = (VIA + (p.note ? ' \u00b7 ' + p.note : '')).slice(0, 300);
     return post(SUPABASE_URL + '/rest/v1/rpc/submit_contact', SB_HEAD, { p:p }).then(function(res){
       // credit the sign-up to the team member whose link they used (best-effort; first inviter wins)
       if(REF) post(SUPABASE_URL + '/rest/v1/rpc/record_invite', SB_HEAD, { p:{ ref:REF, mobile:d.mobile, email:d.email } }).catch(function(){});
@@ -386,7 +393,7 @@
   else { fetch(SUPABASE_URL + '/rest/v1/rpc/inviter_name', { method:'POST', headers:SB_HEAD, body:JSON.stringify({ ref:REF }) })
     .then(function(r){ return r.json(); })
     .then(function(j){
-      if(j && j.ok && j.name){ var h = $('hero-h1'); if(h) h.innerHTML = "You've been<br>invited by " + String(j.name).replace(/[&<>"]/g, '') + "."; }
+      if(j && j.ok && j.name){ var h = $('hero-h1'); if(h) h.innerHTML = "You've been<br>invited by " + String(ALIAS ? ALIAS.name : j.name).replace(/[&<>"]/g, '') + "."; }
       else { showGate(); }   // ref present but not a real team member
     })
     .catch(function(){ /* could not verify (offline / blip): allow; the server still validates attribution */ });
