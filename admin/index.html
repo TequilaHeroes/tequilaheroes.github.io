@@ -1352,7 +1352,7 @@
         $('al-on').disabled = false; $('al-on').checked = !!alerts.value.on;
         $('al-how').innerHTML = 'On each phone: install the free <b style="color:var(--fg)">ntfy</b> app (App Store / Play Store), tap <b style="color:var(--fg)">+</b>, and subscribe to<br>' +
           '<b style="color:var(--gold);font-size:15px;user-select:all">' + esc(t) + '</b> <button class="link" type="button" id="al-copy">Copy</button><br>' +
-          'Alerts show the order number, bottles, total and collect/deliver. No names or numbers. Keep the topic name inside the team.';
+          'Alerts show the order number, bottles, total and collect/deliver, plus a <b style="color:var(--fg)">New member to approve</b> alert for every sign-up (tap it to open Contacts). No names or numbers. Keep the topic name inside the team.';
       }
       emailAlerts = rows.filter(function(s){ return s.key === 'email_alerts'; })[0];
       if(!emailAlerts){ $('em-on').disabled = true; $('em-how').textContent = 'Not set up yet (run the email alerts SQL in Supabase, then the one-time setup in EMAIL-ALERTS-SETUP.md).'; }
