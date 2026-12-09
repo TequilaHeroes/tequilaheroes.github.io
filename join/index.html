@@ -395,16 +395,29 @@
       .then(function(){ btn.disabled = false; btn.textContent = "Sign me up"; });
   });
   function post(url, headers, body){
-    var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function(){ if(ctl) ctl.abort(); }, 10000);
+    var ctl = window.AbortController ? new AbortController() : null, t = setTimeout(function(){ if(ctl) ctl.abort(); }, 15000);
     return fetch(url, { method:'POST', headers:headers, body:JSON.stringify(body), signal: ctl ? ctl.signal : undefined })
       .then(function(r){ return r.json(); })
       .then(function(j){ clearTimeout(t); if(!j || !j.ok) throw new Error((j && j.reason) || 'not ok'); return j; });
+  }
+  // A rush (9 Dec 17:10, invite posted to many WhatsApp groups) can trip the server's flood guard ("slow-down") or time
+  // out. Those are worth waiting out: try again a few times before showing the WhatsApp fallback. Re-sending is safe,
+  // submit_contact merges on mobile/email. A real validation answer (bad-mobile, no-email...) is not retried.
+  function submitRetry(p, tries){
+    return post(SUPABASE_URL + '/rest/v1/rpc/submit_contact', SB_HEAD, { p:p }).catch(function(e){
+      var why = String((e && e.message) || ''), name = String((e && e.name) || '');
+      var busy = why === 'slow-down' || why === 'not ok' || name === 'AbortError' || name === 'TypeError' || /fetch|network|load/i.test(why);
+      if(!busy || tries <= 0) throw e;
+      var b = $('submit'); if(b) b.textContent = 'Busy right now, still trying...';
+      return new Promise(function(r){ setTimeout(r, 3000 + (4 - tries) * 3000 + Math.random() * 2000); })
+        .then(function(){ return submitRetry(p, tries - 1); });
+    });
   }
   function toSupabase(d){
     if(!SUPABASE_URL || !SUPABASE_KEY) return Promise.reject(new Error('not configured'));
     var p = { source:'invite' }; for(var k in d) if(k !== 'type') p[k] = d[k];
     if(VIA) p.note = (VIA + (p.note ? ' \u00b7 ' + p.note : '')).slice(0, 300);
-    return post(SUPABASE_URL + '/rest/v1/rpc/submit_contact', SB_HEAD, { p:p }).then(function(res){
+    return submitRetry(p, 4).then(function(res){
       // credit the sign-up to the team member whose link they used (best-effort; first inviter wins)
       if(REF) post(SUPABASE_URL + '/rest/v1/rpc/record_invite', SB_HEAD, { p:{ ref:REF, mobile:d.mobile, email:d.email } }).catch(function(){});
       return res;
