@@ -683,7 +683,7 @@
     if(acts.length) return storyLines(acts);
     if(!(c.galindo_id && c.id_issued_at)) return '';
     var pre = new Date(c.id_issued_at) < ACTIVITY_LIVE, parts = [];
-    if(c.invited_by) parts.push('Invited by ' + c.invited_by);
+    if(c.invited_by) parts.push('Invited by ' + (c.invite_chain || c.invited_by));   // chain: "Edrich › Mr Ed › Simon"
     parts.push('Galindo ID issued ' + day(c.id_issued_at));
     return '<div class="did" style="color:var(--faint)">' + esc(parts.join(' · ')) +
       (pre ? ' <span style="color:var(--faint)">(before activity tracking)</span>' : '') + '</div>';
@@ -830,7 +830,7 @@
         var src = srcs.filter(function(s){ return s !== 'import'; })[0] || srcs[0] || '';
         var name = [c.first_name, c.last_name].filter(Boolean).join(' ') || '(no name)';
         // name the inviter on invite sign-ups so the feed says whose invite it was, not just "joined by invite"
-        var mtext = (src === 'invite' && c.invited_by) ? 'joined · invited by ' + c.invited_by : (SYS_SRC[src] || 'joined');
+        var mtext = (src === 'invite' && c.invited_by) ? 'joined · invited by ' + (c.invite_chain || c.invited_by) : (SYS_SRC[src] || 'joined');
         items.push({ at:c.created_at, key:'m:' + c.id, sys:'member', text:mtext, sub:name,
           search:[name, mtext, 'joined member', c.invited_by || ''].join(' ') });
       });
@@ -1000,7 +1000,7 @@
     return contacts.filter(function(c){
       if(opt && !c.consent) return false;
       if(!q) return true;
-      return [c.first_name, c.last_name, c.mobile, c.email, c.notes, c.galindo_id].join(' ').toLowerCase().indexOf(q) >= 0;
+      return [c.first_name, c.last_name, c.mobile, c.email, c.notes, c.galindo_id, c.invite_chain].join(' ').toLowerCase().indexOf(q) >= 0;
     });
   }
   /* ---------- member history: the member's whole journey (sign-up, photos, party + online orders, membership) ---------- */
@@ -1061,6 +1061,7 @@
         (c.favourite ? '<span class="pill">' + esc(c.favourite) + '</span>' : '') +
         (c.sources || []).map(function(s){ var lbl = (s === 'invite' && c.invited_by) ? 'Invited by ' + c.invited_by : (SRC[s] || s); return '<span class="pill" style="color:var(--muted)">' + esc(lbl) + '</span>'; }).join('') + '</div>' +
         ((c.interests || []).length ? '<div class="s">Interested in: ' + esc(c.interests.join(', ')) + '</div>' : '') +
+        (c.invite_chain ? '<div class="s">Invite chain: ' + esc(c.invite_chain) + '</div>' : '') +   // member-made links: who passed it to whom
         (c.heard_about ? '<div class="s">Heard via: ' + esc(c.heard_about) + '</div>' : '') +
         (c.notes ? '<div class="s">\"' + esc(c.notes) + '\"</div>' : '') +
         (c.galindo_id ? '<div class="s" style="margin-top:4px"><span class="gidtag">' + esc(c.galindo_id) + '</span> · <select class="mini" data-tier="' + c.id + '">' +

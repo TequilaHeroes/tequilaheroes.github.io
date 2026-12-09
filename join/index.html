@@ -127,6 +127,18 @@
     background:none;border:1px solid var(--agave-dim);border-radius:12px;padding:12px 20px;text-decoration:none;transition:border-color .15s,background .15s}
   .wa-link:active{transform:scale(.98)}
   .wa-link svg{width:18px;height:18px;fill:var(--agave);flex:none}
+  .pass{margin-top:22px;padding-top:20px;border-top:1px solid var(--line);text-align:center}
+  .pass-title{font-family:var(--serif);font-size:24px;color:var(--fg);line-height:1.1}
+  .pass-sub{color:var(--muted);font-size:15px;margin:8px auto 4px;max-width:28em;line-height:1.45}
+  .pass-sub b{color:var(--fg);font-weight:600}
+  .pass-row{display:flex;gap:10px;align-items:flex-end}
+  .pass-row .field{flex:1;min-width:0}
+  .pass-btn{flex:none;border:1px solid var(--gold-soft);background:none;color:var(--gold);border-radius:12px;padding:14px 16px;font-family:var(--sans);font-size:14px;font-weight:600;cursor:pointer}
+  .pass-btn:disabled{opacity:.6;cursor:default}
+  .pass-link{margin:12px auto 4px;padding:12px 14px;border:1px dashed var(--gold-soft);border-radius:12px;font-family:var(--sans);font-size:15px;color:var(--fg);word-break:break-all;user-select:all}
+  .pass-acts{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin-top:12px}
+  .pass-mini{border:1px solid var(--line-2);background:none;color:var(--fg);border-radius:999px;padding:9px 16px;font-family:var(--sans);font-size:13.5px;font-weight:600;cursor:pointer}
+  .pass-again{margin-top:12px;background:none;border:none;color:var(--gold);font-family:var(--sans);font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
   /* the range */
   .sec-head{text-align:center;margin-bottom:20px}
   .sec-head h2{font-family:var(--serif);font-size:clamp(25px,5.5vw,32px);margin:9px 0 0}
@@ -239,6 +251,28 @@
       <a class="cta" id="gate-wa" rel="noopener noreferrer" target="_blank">Message the Galindo team</a>
     </div>
 
+    <div class="pass" id="pass" hidden>
+      <div class="pass-title">Pass it on</div>
+      <div class="pass-sub">Make your own invite link. Friends who open it see your name, and can make one of their own.</div>
+      <div id="p-form">
+        <div class="pass-row">
+          <div class="field"><label for="p-name">Your first name</label><input id="p-name" maxlength="20" autocapitalize="words" autocomplete="given-name" placeholder="e.g. Simon"></div>
+          <button class="pass-btn" type="button" id="p-make">Make my link</button>
+        </div>
+        <div class="note" id="p-note"></div>
+      </div>
+      <div id="p-out" hidden>
+        <div class="pass-sub">Your link. Anyone who opens it sees <b>&ldquo;invited by <span id="p-who"></span>&rdquo;</b>.</div>
+        <div class="pass-link" id="p-link"></div>
+        <div class="pass-acts">
+          <a class="wa-link" id="p-wa" rel="noopener noreferrer" target="_blank">Share on WhatsApp</a>
+          <button class="pass-mini" type="button" id="p-share" hidden>Share…</button>
+          <button class="pass-mini" type="button" id="p-copy">Copy link</button>
+        </div>
+        <button class="pass-again" type="button" id="p-again">Make one for a different name</button>
+      </div>
+    </div>
+
     <div class="order">
       Already have a Galindo ID from the team?
       <br><a id="order" href="/order/">Open your members' page →</a>
@@ -300,13 +334,17 @@
   var WA_NUMBER = "27798207121";   /* Edrich */
 
   var $ = function(id){ return document.getElementById(id); };
-  // Named links (9 Dec 2026): someone outside the team shares a link of their own, the page greets with THEIR name, and
-  // every sign-up is still credited to the team member behind it. One line per link: code in the link -> team ref + name.
-  var ALIASES = { mred:{ ref:'edrich', name:'Mr Ed' } };
+  // Invite links can chain (9 Dec 2026): anyone with a valid link can make their own in "Pass it on" below. Their link
+  // greets with THEIR name ("invited by Simon"), and the database credits every sign-up to the team member at the top
+  // and keeps the chain ("Edrich › Mr Ed › Simon"). LINK is the code in this page's link (a team member's or a member's).
   var LINK = (new URLSearchParams(location.search).get('ref') || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20);
+  // Named links made by hand before the database knew chained links. Only used while it doesn't (inviter_name
+  // answers without "links"); once the invite_links SQL is in, the database answers for these codes itself.
+  var ALIASES = { mred:{ ref:'edrich', name:'Mr Ed' } };
   var ALIAS = Object.prototype.hasOwnProperty.call(ALIASES, LINK) ? ALIASES[LINK] : null;
-  var REF = ALIAS ? ALIAS.ref : LINK;  // the team member who gets the credit
-  var VIA = ALIAS ? 'Via ' + ALIAS.name + '\u2019s link' : '';   // tells the team which named link a sign-up came through
+  var REF = ALIAS ? ALIAS.ref : LINK;  // the code record_invite credits (becomes LINK once the database knows chained links)
+  var VIA = ALIAS ? 'Via ' + ALIAS.name + '\u2019s link' : '';   // old-database only: names the link in the contact's note
+  var SITE = 'https://tequilaheroes.com';
   var SB_HEAD = { 'Content-Type':'application/json', apikey:SUPABASE_KEY, Authorization:'Bearer ' + SUPABASE_KEY };
   var blocked = false;   // true when there is no valid inviter: the form is replaced by the "ask for an invite" gate
   var fav = '';
@@ -345,7 +383,10 @@
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)){ note.textContent = "That email doesn't look right."; $('f-email').focus(); return; }
     note.textContent = ""; btn.disabled = true; btn.textContent = "Signing you up...";
     toSupabase(d)
-      .then(function(){ $('signup').hidden = true; $('done').classList.add('show'); window.scrollTo({ top:0, behavior:'smooth' }); })
+      .then(function(){
+        $('signup').hidden = true; $('done').classList.add('show'); window.scrollTo({ top:0, behavior:'smooth' });
+        var pn = $('p-name'); if(pn && !pn.value) pn.value = d.first;   // ready for them to pass it on
+      })
       .catch(function(){
         note.textContent = "We couldn't save that just now. Send it to the team on WhatsApp instead, one tap:";
         $('wa-send').href = "https://wa.me/" + WA_NUMBER + "?text=" + encodeURIComponent(waText(d));
@@ -389,15 +430,55 @@
     var lead = document.querySelector('.lead'); if(lead) lead.textContent = "Memberships come through a personal invite from the team. Grab your inviter's link, or message us and we'll set you up.";
     var wa = $('gate-wa'); if(wa) wa.href = "https://wa.me/" + WA_NUMBER + "?text=" + encodeURIComponent("Hi! I'd love to join Galindo. Could you send me an invite or set me up with a Galindo ID?");
   }
-  if(!REF){ showGate(); }
-  else { fetch(SUPABASE_URL + '/rest/v1/rpc/inviter_name', { method:'POST', headers:SB_HEAD, body:JSON.stringify({ ref:REF }) })
+  function greet(name){ var h = $('hero-h1'); if(h) h.innerHTML = "You've been<br>invited by " + String(name).replace(/[&<>"]/g, '') + "."; }
+  if(!LINK){ showGate(); }
+  else { fetch(SUPABASE_URL + '/rest/v1/rpc/inviter_name', { method:'POST', headers:SB_HEAD, body:JSON.stringify({ ref:LINK }) })
     .then(function(r){ return r.json(); })
     .then(function(j){
-      if(j && j.ok && j.name){ var h = $('hero-h1'); if(h) h.innerHTML = "You've been<br>invited by " + String(ALIAS ? ALIAS.name : j.name).replace(/[&<>"]/g, '') + "."; }
-      else { showGate(); }   // ref present but not a real team member
+      var chains = !!(j && j.links);              // this database resolves member links and keeps the chain itself
+      if(chains){ REF = LINK; VIA = ''; }
+      if(j && j.ok && j.name){ greet(j.name); if(chains) $('pass').hidden = false; }
+      else if(ALIAS && !chains){ greet(ALIAS.name); }
+      else { showGate(); }   // a code that is neither a team member's nor a member's link
     })
     .catch(function(){ /* could not verify (offline / blip): allow; the server still validates attribution */ });
   }
+
+  /* ---------- Pass it on: make your own invite link from this one ---------- */
+  var myLink = '';
+  function shareText(url){ return "You're invited to Galindo, 100% blue agave tequila at friends-of-the-house prices. Get your Galindo ID here: " + url; }
+  $('p-make').addEventListener('click', function(){
+    var btn = this, note = $('p-note'), name = $('p-name').value.replace(/\s+/g, ' ').trim();
+    note.textContent = '';
+    if(name.length < 2){ note.textContent = "Pop your first name in, it's what your friends will see."; $('p-name').focus(); return; }
+    btn.disabled = true; btn.textContent = 'Making your link...';
+    post(SUPABASE_URL + '/rest/v1/rpc/make_invite_link', SB_HEAD, { p:{ from:LINK, name:name } })
+      .then(function(j){
+        myLink = SITE + '/join/?ref=' + encodeURIComponent(j.code);
+        $('p-link').textContent = myLink.replace(/^https:\/\//, '');
+        $('p-who').textContent = String(j.name);
+        $('p-wa').href = 'https://wa.me/?text=' + encodeURIComponent(shareText(myLink));
+        $('p-share').hidden = !navigator.share;
+        $('p-form').hidden = true; $('p-out').hidden = false;
+      })
+      .catch(function(e){
+        var why = String((e && e.message) || '');
+        note.textContent = why === 'name' ? "Just your first name please: letters only, 2 to 20 of them."
+          : why === 'unknown-ref' ? "This invite link can't be passed on. Ask whoever sent it for a fresh one."
+          : "Couldn't make your link just now. Try again in a moment.";
+      })
+      .then(function(){ btn.disabled = false; btn.textContent = 'Make my link'; });
+  });
+  $('p-name').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); $('p-make').click(); } });
+  $('p-copy').addEventListener('click', function(){
+    var b = this, done = function(){ b.textContent = 'Copied'; setTimeout(function(){ b.textContent = 'Copy link'; }, 1600); };
+    if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(myLink).then(done, function(){ prompt('Copy your link:', myLink); });
+    else prompt('Copy your link:', myLink);
+  });
+  $('p-share').addEventListener('click', function(){
+    navigator.share({ title:'Galindo', text:shareText(myLink).replace(myLink, '').trim(), url:myLink }).catch(function(){});
+  });
+  $('p-again').addEventListener('click', function(){ $('p-out').hidden = true; $('p-form').hidden = false; $('p-name').value = ''; $('p-name').focus(); });
 </script>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "9ece67056cf94b17afa92a201a111250"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
