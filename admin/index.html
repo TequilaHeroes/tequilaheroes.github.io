@@ -1289,6 +1289,51 @@
       if(r[0].error){ $('o-list').innerHTML = '<div class="empty">Could not load orders: ' + esc(r[0].error.message) + '</div>'; return; }
       orders = r[0].data; prices = r[1].data || []; renderOrders(); if(!partner){ renderPrices(); loadAlerts(); } if(!$('t-payments').hidden) renderPayments(); if(!$('t-activity').hidden) renderFeed();
       if(!partner){ syncOnlineOption(); var ts = $('t-sales'); if(ts && !ts.hidden) renderSales(); }   // online orders count in the Sales tab
+      if(!partner) syncPaid();   // ask CB who has paid (throttled), so Orders never sits on "Awaiting payment" for a paid order
+    });
+  }
+  /* ---------- keep "Paid" in step with Creative Beverages ----------
+     CB's webhook should flip an order to Paid the moment the member pays. When that webhook doesn't arrive, the order sat
+     on "Awaiting payment" here although CB had the money, and only the Payments tab ever asked CB (9 Dec 2026, Edrich:
+     Mike Dixon's "Email pay link" said already paid, the status didn't move). So the Orders tab now asks CB itself on load
+     (at most every few minutes) and straight away when a pay-link action finds an order already paid. */
+  var paySyncAt = 0, paySyncing = false;
+  // woo-status reports CB has the money but could not flip ours (applied != 'paid'): mark it Paid as the signed-in team
+  // member, exactly like "Mark paid". Only moves an order that is still new / sent / invoiced, so it never un-does anything.
+  function healPaid(rows){
+    var stuck = (rows || []).filter(function(r){ return r.paid && r.applied !== 'paid' && ['new', 'sent', 'invoiced'].indexOf(r.our_status) >= 0; });
+    return Promise.all(stuck.map(function(r){
+      var o = orders.filter(function(x){ return x.ref === r.ref; })[0];
+      if(!o) return false;
+      return sb.from('orders').update({ status:'paid' }).eq('id', o.id).in('status', ['new', 'sent', 'invoiced']).select('id').then(function(u){
+        if(u.error || !u.data || !u.data.length) return false;
+        r.applied = 'paid';
+        logAct('paid', { order:o.id, subject:subjO(o), detail:{ via:'cb_check' } });
+        return true;
+      });
+    })).then(function(done){ return done.filter(Boolean).length; });
+  }
+  // refs: check just these orders now (no throttle). No refs: every open order on CB, at most once every 5 minutes.
+  function syncPaid(refs){
+    if(partner) return Promise.resolve(0);
+    if(!refs){
+      if(paySyncing || Date.now() - paySyncAt < 5 * 60000) return Promise.resolve(0);
+      paySyncing = true; paySyncAt = Date.now();
+    }
+    return sb.functions.invoke('woo-status', { body:refs ? { refs:refs } : {} }).then(function(r){
+      var d = r.data; if(r.error || !d || !d.ok) return 0;
+      return healPaid(d.orders).then(function(n){ return (d.fixed || 0) + n; });
+    }).catch(function(){ return 0; }).then(function(n){
+      if(!refs) paySyncing = false;
+      if(n) loadOrders();
+      return n;
+    });
+  }
+  // a pay-link action found the order already paid on CB: flip it here too, then tell the team.
+  function alreadyPaid(o){
+    syncPaid([o.ref]).then(function(n){
+      if(!n) loadOrders();   // syncPaid already reloaded when it flipped something
+      alert(o.ref + ' is already paid on Creative Beverages’ side.' + (n ? ' It now shows as Paid here too.' : ' Refreshing the orders.'));
     });
   }
   var alerts = null, emailAlerts = null;
@@ -1504,7 +1549,7 @@
           logAct('pay_link_set', { order:o.id, subject:subjO(o), detail:{ revived:!!d.revived } }); renderOrders();
           alert(d.revived ? 'The old link had expired, so a fresh one was made. It\'s ready to WhatsApp ' + o.first_name + '.' : 'Pay link is live and ready to WhatsApp ' + o.first_name + '.');
         } else if(d.paid){
-          alert(o.ref + ' is already paid on Creative Beverages’ side. Refreshing the orders.'); refreshAll();
+          alreadyPaid(o);
         } else {
           alert('Creative Beverages is still processing this order. Give it a moment and try again.');
         }
@@ -1527,7 +1572,7 @@
           alert('Couldn\'t get a live pay link for ' + o.ref + ': ' + ((d && (d.error || d.detail)) || (r.error && r.error.message) || 'please try again') + '.');
           return;
         }
-        if(d.paid){ alert(o.ref + ' is already paid on Creative Beverages’ side. Refreshing the orders.'); refreshAll(); return; }
+        if(d.paid){ alreadyPaid(o); return; }
         if(!d.pay_url){ alert('Creative Beverages is still processing this order. Give it a moment and try again.'); return; }
         o.pay_url = d.pay_url; if(d.woo_order_id) o.woo_order_id = d.woo_order_id;
         var subject = 'Your Galindo payment link (order ' + o.ref + ')';
@@ -1679,8 +1724,9 @@
       b.disabled = false; b.textContent = 'Check payments with CB';
       payChecked = r.data.orders || [];
       $('pay-at').textContent = 'Checked ' + new Date().toLocaleTimeString('en-ZA', { hour:'2-digit', minute:'2-digit' });
-      if(r.data.fixed) loadOrders();   // some orders flipped to Paid: refresh the Orders tab and its Paid tags
       renderPayments();                // renderPayments owns the paid-tally now, so it always matches the pills
+      // CB says paid but the server could not flip ours: flip it as the team member, then refresh Orders + this tab
+      healPaid(payChecked).then(function(n){ if(r.data.fixed || n){ loadOrders(); renderPayments(); } });
     });
   }
   $('pay-check').addEventListener('click', checkPayments);
