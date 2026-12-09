@@ -1669,8 +1669,10 @@
   function payOpen(){ return orders.filter(function(o){ return o.woo_order_id && ['done', 'cancelled'].indexOf(o.status) < 0; }); }
   function payChip(cb, paid){
     if(paid) return '<span class="pill yes">Paid</span>';
-    if(cb === 'pending' || cb === 'on-hold') return '<span class="pill off">Awaiting payment</span>';
-    if(cb === 'failed') return '<span class="pill off">Payment failed</span>';
+    // pending and on-hold used to share one "Awaiting payment" pill; they mean different things, so say which (9 Dec)
+    if(cb === 'pending') return '<span class="pill off">Not paid yet</span> <span class="s">CB: pending · the customer hasn\u2019t finished paying (card declined, or they left the checkout)</span>';
+    if(cb === 'on-hold') return '<span class="pill off">On hold at CB</span> <span class="s">CB: on-hold · payment started but CB hasn\u2019t confirmed it (EFT / Zapper still clearing). Ask Rassie</span>';
+    if(cb === 'failed') return '<span class="pill off">Payment failed</span> <span class="s">CB: failed · declined at the gateway, send a fresh pay link</span>';
     if(['cancelled', 'refunded', 'trash', 'deleted'].indexOf(cb) >= 0) return '<span class="pill off">Expired · needs a fresh link</span>';
     if(cb === 'unreachable' || cb === 'error') return '<span class="pill">CB unreachable · try again</span>';
     if(!cb) return '<span class="pill">Not checked yet</span>';
@@ -1688,7 +1690,8 @@
       if(!paid) unpaid++;
       var fixed = checked && r.applied === 'paid' ? ' <span class="pill yes">✓ just confirmed from CB</span>' : '';
       return '<div class="item" style="display:block">' +
-        '<div><b>' + esc(o.ref) + '</b> · ' + esc([o.first_name, o.last_name].filter(Boolean).join(' ')) + ' · ' + rand(o.total) + (o.fulfilment === 'deliver' ? ' · delivery' : ' · collect') + '</div>' +
+        '<div><b>' + esc(o.ref) + '</b> · ' + esc([o.first_name, o.last_name].filter(Boolean).join(' ')) + ' · ' + rand(o.total) + (o.fulfilment === 'deliver' ? ' · delivery' : ' · collect') +
+          ' · <span style="color:var(--faint)">CB order #' + esc(o.woo_order_id) + '</span></div>' +   // the number Rassie asks for
         '<div style="margin-top:4px">' + payChip(cb, paid) + fixed + '</div>' +
         (!partner ? ackHtml('o:' + o.id) : '') +          // same thumb as the order card: one mark per order, shared across both tabs
       '</div>';
