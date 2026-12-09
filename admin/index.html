@@ -917,7 +917,11 @@
   }
   function busy(){ return !$('s-form').hidden || !$('x-form').hidden || !$('c-msg-card').hidden || (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)); }
   $('r-go').addEventListener('click', function(){
-    if(!teamOk) return; var b = this; b.disabled = true; b.textContent = 'Refreshing...'; refreshAll();
+    if(!teamOk) return; var b = this; b.disabled = true; b.textContent = 'Refreshing...';
+    // a person pressing Refresh wants CB asked now, not "within 5 minutes" (9 Dec: Edrich refreshed GO-1034 and the
+    // throttle skipped the CB check). The 20s floor only stops double-taps; the 60s auto-refresh keeps the 5-minute gap.
+    if(Date.now() - paySyncAt > 20000) paySyncAt = 0;
+    refreshAll();
     setTimeout(function(){ b.textContent = '✓ Up to date'; }, 700);
     setTimeout(function(){ b.disabled = false; b.textContent = 'Refresh'; }, 2200);
   });
